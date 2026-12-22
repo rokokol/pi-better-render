@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { noMath } from "../src/core/render/context.ts";
-import { lex } from "../src/core/render/lexer.ts";
+import { lex, type BlockMathToken } from "../src/core/render/lexer.ts";
 import { cacheStats, clearBlockCache, renderMarkdown } from "../src/pi/rich-markdown.ts";
 import { fitColumns } from "../src/core/render/table.ts";
 import { wrap } from "../src/core/render/util.ts";
@@ -42,10 +42,10 @@ LL^T`;
 	const first = `For example,\n$$\n${matrix}\n$$\n\n`;
 	const document = `${first}The solution is:\n$$\n${solution}\n$$\n\nConclusion\n===\n`;
 	const formulas = (markdown: string, streaming: boolean) => lex(markdown, streaming)
-		.filter((token) => token.type === "blockMath" && token.closed).map((token) => token.text);
+		.filter((token): token is BlockMathToken => token.type === "blockMath" && token.closed).map((token) => token.text);
 	assert.deepEqual(formulas(first, true), [matrix]);
 	assert.deepEqual(formulas(document, false), [matrix, solution]);
-	assert.deepEqual(lex(document, false).filter((token) => token.type === "heading").map((token) => token.text), ["Conclusion"]);
+	assert.deepEqual(types(document), ["paragraph", "blockMath", "paragraph", "blockMath", "heading"]);
 });
 
 test("lexer: math inside code is not math", () => {
