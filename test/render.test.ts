@@ -31,6 +31,23 @@ test("lexer: block math delimiters", () => {
 	assert.deepEqual(types("so:\n\\[\nx\n\\]\nafter"), ["paragraph", "blockMath", "paragraph"]);
 });
 
+test("lexer: equals lines inside math do not turn into Setext headings", () => {
+	const matrix = String.raw`A=\begin{pmatrix}
+4&-2\\
+-2&5
+\end{pmatrix}
+=
+LL^T`;
+	const solution = String.raw`\boxed{x=A^{-1}b}`;
+	const first = `For example,\n$$\n${matrix}\n$$\n\n`;
+	const document = `${first}The solution is:\n$$\n${solution}\n$$\n\nConclusion\n===\n`;
+	const formulas = (markdown: string, streaming: boolean) => lex(markdown, streaming)
+		.filter((token) => token.type === "blockMath" && token.closed).map((token) => token.text);
+	assert.deepEqual(formulas(first, true), [matrix]);
+	assert.deepEqual(formulas(document, false), [matrix, solution]);
+	assert.deepEqual(lex(document, false).filter((token) => token.type === "heading").map((token) => token.text), ["Conclusion"]);
+});
+
 test("lexer: math inside code is not math", () => {
 	assert.deepEqual(types("```\n$$x$$\n```"), ["code"]);
 	assert.deepEqual(inlineTypes("see `$x$` here"), ["text:see ", "codespan:$x$", "text: here"]);

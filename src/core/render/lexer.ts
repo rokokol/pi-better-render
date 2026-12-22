@@ -37,31 +37,38 @@ const INLINE_DISPLAY = /^\$\$(?!\$)((?:\\.|[^\\$])+?)\$\$/;
 const INLINE_PAREN = /^\\\(((?:\\.|[^\\\n]|\n(?!\n))+?)\\\)/;
 const INLINE_DOLLAR = /^\$(?![\s$])((?:\\.|[^\\$\n])*?[^\s\\$])\$(?!\d)|^\$([^\s$\\])\$(?!\d)/;
 
+function blockMathStart(src: string): number | undefined {
+	const match = BLOCK_START.exec(src);
+	if (match) return match.index + (match[0].startsWith("\n") ? 1 : 0);
+}
+
+function tokenizeBlockMath(src: string, streaming: boolean): BlockMathToken | undefined {
+	const match = BLOCK_DOLLAR.exec(src) ?? BLOCK_BRACKET.exec(src) ?? BLOCK_ENV.exec(src);
+	if (match) return { type: "blockMath", raw: match[0], text: match[1]!.trim(), closed: true };
+	if (streaming && BLOCK_OPEN.test(src)) {
+		return { type: "blockMath", raw: src, text: src.trim(), closed: false };
+	}
+}
+
 function createMarked(streaming: boolean): Marked {
 	const marked = new Marked({ gfm: true });
 	marked.use({
+		tokenizer: {
+			lheading(src: string) {
+				const heading = this.rules.block.lheading.exec(src);
+				if (!heading) return undefined;
+				// Marked tests Setext headings before it applies the paragraph interruption hook
+				const start = blockMathStart(heading[0]);
+				if (start !== undefined && tokenizeBlockMath(src.slice(start), streaming)) return undefined;
+				return false;
+			},
+		},
 		extensions: [
 			{
 				name: "blockMath",
 				level: "block",
-				start(src: string) {
-					const m = BLOCK_START.exec(src);
-					if (!m) return undefined;
-					return m[0].startsWith("\n") ? m.index + 1 : m.index;
-				},
-				tokenizer(src: string) {
-					let m = BLOCK_DOLLAR.exec(src);
-					if (m) return { type: "blockMath", raw: m[0], text: m[1]!.trim(), closed: true };
-					m = BLOCK_BRACKET.exec(src);
-					if (m) return { type: "blockMath", raw: m[0], text: m[1]!.trim(), closed: true };
-					m = BLOCK_ENV.exec(src);
-					if (m) return { type: "blockMath", raw: m[0], text: m[1]!.trim(), closed: true };
-					if (streaming && BLOCK_OPEN.test(src)) {
-						// Unclosed formula at the tail of a streaming message.
-						return { type: "blockMath", raw: src, text: src.trim(), closed: false };
-					}
-					return undefined;
-				},
+				start: blockMathStart,
+				tokenizer: (src: string) => tokenizeBlockMath(src, streaming),
 			},
 			{
 				name: "inlineMath",
