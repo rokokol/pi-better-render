@@ -33,7 +33,19 @@ export interface DiagramRenderer {
 	note(lang: string): string;
 }
 
+export interface LocalFile {
+	path: string;
+	url: string;
+}
+
+export interface AttachmentRenderer {
+	key: string;
+	resolve(href: string): LocalFile | undefined;
+	preview(path: string, width: number): string[] | undefined;
+}
+
 export interface RenderContext {
+	attachments?: AttachmentRenderer;
 	onCode?: (action: CodeAction) => void;
 	style: Style;
 	math: MathRenderer;

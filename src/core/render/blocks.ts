@@ -1,6 +1,6 @@
 import { renderCode } from "./code.ts";
 import { offsetCodeActions, type RenderContext } from "./context.ts";
-import { latexFallback, renderInline } from "./inline.ts";
+import { latexFallback, localPath, renderInline } from "./inline.ts";
 import { lexInline } from "./lexer.ts";
 import { renderTable } from "./table.ts";
 import { visibleWidth, wrap } from "./util.ts";
@@ -33,9 +33,8 @@ export function renderBlock(token: any, ctx: RenderContext): string[] {
 		case "heading":
 			return renderHeading(token, ctx);
 		case "paragraph":
-			return wrap(renderInline(token.tokens, ctx), ctx.width);
 		case "text":
-			return wrap(token.tokens ? renderInline(token.tokens, ctx) : token.text, ctx.width);
+			return token.tokens ? renderParagraph(token.tokens, ctx) : wrap(token.text ?? "", ctx.width);
 		case "code":
 			return renderCode(token, ctx);
 		case "table":
@@ -53,6 +52,26 @@ export function renderBlock(token: any, ctx: RenderContext): string[] {
 		default:
 			return token.raw ? wrap(String(token.raw).replace(/\n+$/, ""), ctx.width) : [];
 	}
+}
+
+function renderParagraph(tokens: any[], ctx: RenderContext): string[] {
+	const { attachments, width, style } = ctx;
+	if (!attachments) return wrap(renderInline(tokens, ctx), width);
+
+	const lines: string[] = [];
+	let start = 0;
+	tokens.forEach((token, index) => {
+		const file = token.type === "image" ? attachments.resolve(token.href) : undefined;
+		if (!file) return;
+		if (index > start) lines.push(...wrap(renderInline(tokens.slice(start, index), ctx).trim(), width));
+		const image = attachments.preview(file.path, width);
+		if (image) lines.push(...image);
+		else if (token.text) lines.push(...wrap(style.fg("muted", `[image: ${token.text}]`), width));
+		lines.push(...wrap(localPath(file, ctx), width));
+		start = index + 1;
+	});
+	if (start < tokens.length) lines.push(...wrap(renderInline(tokens.slice(start), ctx), width));
+	return lines;
 }
 
 function renderHeading(token: any, ctx: RenderContext): string[] {

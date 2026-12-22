@@ -171,7 +171,7 @@ export default function piBetterRender(pi: ExtensionAPI): void {
 		captureTui(ctx);
 		applyPatch((text, paddingX, streaming, transform) => {
 			return new RichMarkdown(text, {
-				style: currentStyle, math, streaming, paddingX, transform,
+				style: currentStyle, math, streaming, paddingX, transform, cwd: ctx.cwd,
 				copyCode: tui?.mode === "fullscreen" ? copyToClipboard : undefined,
 				onCopyError: (error) => ui?.notify(`Could not copy code: ${error instanceof Error ? error.message : String(error)}`, "error"),
 				requestRender: () => tui?.requestRender?.(),

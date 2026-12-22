@@ -9,7 +9,7 @@
 import { state } from "../state.ts";
 import type { Style } from "../style.ts";
 import { renderBlock } from "./blocks.ts";
-import type { CodeAction, DiagramRenderer, MathRenderer, RenderContext } from "./context.ts";
+import type { AttachmentRenderer, CodeAction, DiagramRenderer, MathRenderer, RenderContext } from "./context.ts";
 import { lex } from "./lexer.ts";
 
 const BLOCK_CACHE_LIMIT = 4000;
@@ -48,14 +48,15 @@ export interface RenderOptions {
 	math: MathRenderer;
 	streaming: boolean;
 	diagram?: DiagramRenderer;
+	attachments?: AttachmentRenderer;
 }
 
 /** Render markdown to terminal lines of at most `width` columns (no padding). */
 export function renderMarkdown(markdown: string, width: number, options: RenderOptions, actions?: CodeAction[]): string[] {
-	const { style, math, streaming, diagram } = options;
+	const { style, math, streaming, diagram, attachments } = options;
 	const tokens = lex(markdown, streaming);
-	const ctx: RenderContext = { style, math, width, streaming, listDepth: 0, diagram };
-	const base = `${width}\0${style.key}\0${math.key}\0${state.version}\0${state.lineNumbers ? 1 : 0}${state.mermaid ? 1 : 0}${diagram ? 1 : 0}\0`;
+	const ctx: RenderContext = { style, math, width, streaming, listDepth: 0, diagram, attachments };
+	const base = `${width}\0${style.key}\0${math.key}\0${state.version}\0${state.lineNumbers ? 1 : 0}${state.mermaid ? 1 : 0}${diagram ? 1 : 0}\0${attachments?.key ?? ""}\0`;
 	const lastIndex = tokens.length - 1;
 	const lines: string[] = [];
 	tokens.forEach((token: any, i) => {
@@ -68,16 +69,20 @@ export function renderMarkdown(markdown: string, width: number, options: RenderO
 		// Fast path: incremental lexing hands back the same token objects for the
 		// stable prefix, so identity lookups avoid hashing long block sources.
 		const known = byToken.get(token);
+		const compute = (): RenderedBlock => {
+			const buttons: CodeAction[] = [];
+			const rendered = renderBlock(token, { ...ctx, streaming: phase !== "f", onCode: actions ? (action) => buttons.push(action) : undefined });
+			return { lines: rendered, actions: buttons };
+		};
 		let block: RenderedBlock;
-		if (known && known.context === context) {
+		if (attachments && token.raw?.includes("![")) {
+			// Image rows can change after a file read and cannot share Kitty IDs across messages
+			block = compute();
+		} else if (known && known.context === context) {
 			cacheStats.hits++;
 			block = known.block;
 		} else {
-			block = cached(`${context}\0${token.type}\0${token.raw}`, () => {
-				const buttons: CodeAction[] = [];
-				const rendered = renderBlock(token, { ...ctx, streaming: phase !== "f", onCode: actions ? (action) => buttons.push(action) : undefined });
-				return { lines: rendered, actions: buttons };
-			});
+			block = cached(`${context}\0${token.type}\0${token.raw}`, compute);
 			byToken.set(token, { context, block });
 		}
 		if (block.lines.length === 0) return;

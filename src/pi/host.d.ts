@@ -25,6 +25,7 @@ declare module "@earendil-works/pi-coding-agent" {
 	export interface ExtensionContext {
 		hasUI: boolean;
 		ui: ExtensionUIContext;
+		cwd: string;
 	}
 
 	export interface ExtensionCommandContext extends ExtensionContext {}

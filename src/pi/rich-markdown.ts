@@ -13,6 +13,7 @@ import { state } from "../core/state.ts";
 import type { Style } from "../core/style.ts";
 import { sliceByColumn, visibleWidth } from "../core/text.ts";
 
+import { LocalPreviews, resolveLocalFile } from "./local-attachments.ts";
 import { mermaidDiagram } from "./mermaid.ts";
 
 export { cacheStats, clearBlockCache, type RenderOptions } from "../core/render/markdown.ts";
@@ -28,6 +29,7 @@ export interface RichMarkdownOptions extends Omit<RenderOptions, "style"> {
 	/** A Style, or a function returning the current one on every render (follows theme switches). */
 	style: Style | (() => Style);
 	paddingX: number;
+	cwd?: string;
 	transform?: MarkdownTransform;
 	copyCode?: (code: string) => Promise<void>;
 	onCopyError?: (error: unknown) => void;
@@ -42,6 +44,10 @@ export class RichMarkdown implements Component {
 	private pressed?: CodeAction;
 	private copying = false;
 	private feedback?: { action: CodeAction; status: CopyStatus };
+	private previews = new LocalPreviews(() => {
+		this.invalidate();
+		this.options.requestRender?.();
+	});
 
 	constructor(
 		private readonly text: string,
@@ -68,8 +74,16 @@ export class RichMarkdown implements Component {
 		}
 		const prefix = " ".repeat(padding);
 		const actions: CodeAction[] = [];
+		const { cwd, math, streaming } = this.options;
+		this.previews.beginFrame();
+		const attachments = cwd ? {
+			key: cwd,
+			resolve: (href: string) => resolveLocalFile(href, cwd),
+			preview: (path: string, width: number) => streaming ? undefined : this.previews.render(path, width),
+		} : undefined;
+		const diagram = "diagram" in this.options ? this.options.diagram : mermaidDiagram;
 		const lines = markdown.trim()
-			? renderCore(markdown, contentWidth, { style, math: this.options.math, streaming: this.options.streaming, diagram: "diagram" in this.options ? this.options.diagram : mermaidDiagram }, this.options.copyCode ? actions : undefined)
+			? renderCore(markdown, contentWidth, { style, math, streaming, diagram, attachments }, this.options.copyCode ? actions : undefined)
 				.map((line) => (line ? prefix + line : line))
 			: [];
 		this.actions = actions.map((action) => ({ ...action, x: action.x + padding }));

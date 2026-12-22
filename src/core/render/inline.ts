@@ -1,5 +1,5 @@
 import { hyperlink, renderLatex } from "../text.ts";
-import type { RenderContext } from "./context.ts";
+import type { LocalFile, RenderContext } from "./context.ts";
 import { decodeEntities, plainText } from "./util.ts";
 
 /** Unicode approximation used while images are unavailable. */
@@ -26,6 +26,10 @@ function text(value: string, ctx: RenderContext): string {
 	return ctx.textStyle ? ctx.textStyle(decoded) : decoded;
 }
 
+export function localPath(file: LocalFile, ctx: RenderContext): string {
+	return ctx.style.fg("mdLinkUrl", hyperlink(file.path, file.url));
+}
+
 function renderInlineToken(token: any, ctx: RenderContext): string {
 	const { style } = ctx;
 	switch (token.type) {
@@ -48,11 +52,19 @@ function renderInlineToken(token: any, ctx: RenderContext): string {
 			const styled = style.fg("mdLink", style.underline(label));
 			if (!token.href || token.href.startsWith("#")) return styled;
 			const shown = plainText(token.tokens);
+			const local = ctx.attachments?.resolve(token.href);
+			if (local) {
+				const link = hyperlink(styled, local.url);
+				return shown === local.path ? link : `${link} ‹${localPath(local, ctx)}›`;
+			}
 			const url = shown === token.href || `mailto:${shown}` === token.href ? "" : style.fg("mdLinkUrl", ` ‹${token.href}›`);
 			return hyperlink(styled, token.href) + (shown.length > 0 && token.href.length <= 60 ? url : "");
 		}
-		case "image":
-			return style.fg("muted", `[image: ${token.text || token.href}]`);
+		case "image": {
+			const label = style.fg("muted", `[image: ${token.text || token.href}]`);
+			const local = ctx.attachments?.resolve(token.href);
+			return local ? `${label} ${localPath(local, ctx)}` : label;
+		}
 		case "html":
 			return style.fg("muted", token.text ?? token.raw);
 		case "inlineMath": {
