@@ -10,6 +10,7 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -108,6 +109,49 @@ ${PREAMBLE}
 				return readFileSync(join(dir, "f.png"));
 			}),
 	};
+}
+
+let tikzTools: { latex: string; dvisvgm: string } | null | undefined;
+
+function detectTikzTools(): typeof tikzTools {
+	if (process.env.PI_BETTER_RENDER_TEX?.toLowerCase() === "off") return;
+	if (tikzTools !== undefined) return tikzTools;
+	const latex = which("latex");
+	const dvisvgm = which("dvisvgm");
+	return (tikzTools = latex && dvisvgm ? { latex, dvisvgm } : null);
+}
+
+export function tikzToolsAvailable(): boolean {
+	return Boolean(detectTikzTools());
+}
+
+export async function renderTikzSvg(source: string, color: string, plots: boolean, colorPreamble: string): Promise<string> {
+	const tools = detectTikzTools();
+	if (!tools) throw new Error("TikZ requires latex and dvisvgm");
+	return withTempDir(async (dir) => {
+		const doc = String.raw`\documentclass[12pt]{article}
+\def\pgfsysdriver{pgfsys-dvisvgm.def}
+\usepackage{amsmath,amssymb,tikz}
+${plots ? String.raw`\usepackage{pgfplots}\pgfplotsset{compat=1.18}` : ""}
+\usepackage[active,tightpage]{preview}
+${colorPreamble}
+${plots && colorPreamble ? String.raw`\pgfplotscreateplotcyclelist{better render terminal}{blue,red,green,magenta,cyan,yellow}
+\pgfplotsset{cycle list name=better render terminal}` : ""}
+\begin{document}
+\begin{preview}
+\definecolor{terminalforeground}{HTML}{${color.slice(1).toUpperCase()}}
+\color{terminalforeground}
+${source}
+\end{preview}
+\end{document}
+`;
+		writeFileSync(join(dir, "f.tex"), doc);
+		await run(tools.latex, ["-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape", "f.tex"], dir);
+		await run(tools.dvisvgm, ["--no-fonts", "--exact-bbox", "--no-specials=ps", "--output=f.svg", "f.dvi"], dir);
+		const path = join(dir, "f.svg");
+		if ((await stat(path)).size > 1024 * 1024) throw new Error("TikZ SVG exceeds 1 MiB");
+		return readFile(path, "utf8");
+	});
 }
 
 let detected: TexBackend | null | undefined;

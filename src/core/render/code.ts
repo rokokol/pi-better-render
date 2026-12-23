@@ -38,8 +38,10 @@ export function renderCode(token: any, ctx: RenderContext): string[] {
 	const { style } = ctx;
 	const lang: string = (token.lang ?? "").trim().split(/\s+/)[0] ?? "";
 	const source: string = (token.text ?? "").replace(/\t/g, "    ");
-	if (ctx.diagram && (!ctx.streaming || fenceClosed(token.raw ?? ""))) {
-		const diagram = ctx.diagram.render(lang, source, ctx);
+	const raw: string = token.raw ?? "";
+	const closed = fenceClosed(raw);
+	if (ctx.diagram && (!ctx.streaming || closed)) {
+		const diagram = ctx.diagram.render(lang, source, ctx, raw);
 		if (diagram) return diagram;
 	}
 	const highlighted = style.highlight(source, lang || undefined) ?? source.split("\n").map((l) => style.fg("mdCodeBlock", l));
@@ -53,11 +55,11 @@ export function renderCode(token: any, ctx: RenderContext): string[] {
 		bg ? bg + withBackground(gutter + pad(content, inner) + " ", bg) + BG_RESET : (gutter + content).replace(/\s+$/, "");
 
 	const lines: string[] = [];
-	const note = ctx.diagram?.note(lang) ?? "";
+	const note = (!ctx.streaming || closed ? ctx.diagram?.note(lang, source, ctx) : undefined) ?? "";
 	let label = lang ? style.fg("muted", note ? `${lang} · ${note}` : lang) : "";
 	// Only show an actionable control when mouse routing is available and the
 	// fence is complete. Reserve enough cells for every feedback state.
-	if (ctx.onCode && fenceClosed(token.raw ?? "") && ctx.width >= width && inner >= codeButtonWidth) {
+	if (ctx.onCode && closed && ctx.width >= width && inner >= codeButtonWidth) {
 		const button = style.fg("accent", codeButtonText("idle"));
 		label = visibleWidth(label) + 2 + codeButtonWidth <= inner ? `${label}  ${button}` : button;
 		ctx.onCode({ x: gutterWidth + inner - codeButtonWidth, y: 0, width: codeButtonWidth, code: token.text ?? "" });

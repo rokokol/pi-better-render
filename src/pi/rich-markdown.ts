@@ -15,12 +15,17 @@ import { sliceByColumn, visibleWidth } from "../core/text.ts";
 
 import { LocalPreviews, resolveLocalFile } from "./local-attachments.ts";
 import { mermaidDiagram } from "./mermaid.ts";
+import { isTexDiagram, tikzDiagram } from "./tikz.ts";
 
 export { cacheStats, clearBlockCache, type RenderOptions } from "../core/render/markdown.ts";
 
-/** The core renderer with pi's defaults: mermaid blocks become diagrams unless `diagram` says otherwise. */
+const defaultDiagram: NonNullable<RenderOptions["diagram"]> = {
+	render: (lang, source, ctx, raw) => (isTexDiagram(lang) ? tikzDiagram : mermaidDiagram).render(lang, source, ctx, raw),
+	note: (lang, source, ctx) => (isTexDiagram(lang) ? tikzDiagram : mermaidDiagram).note(lang, source, ctx),
+};
+
 export function renderMarkdown(markdown: string, width: number, options: RenderOptions, actions?: CodeAction[]): string[] {
-	return renderCore(markdown, width, { ...options, diagram: "diagram" in options ? options.diagram : mermaidDiagram }, actions);
+	return renderCore(markdown, width, { ...options, diagram: "diagram" in options ? options.diagram : defaultDiagram }, actions);
 }
 
 export type MarkdownTransform = (markdown: string, availableWidth: number) => string;
@@ -81,7 +86,7 @@ export class RichMarkdown implements Component {
 			resolve: (href: string) => resolveLocalFile(href, cwd),
 			preview: (path: string, width: number) => streaming ? undefined : this.previews.render(path, width),
 		} : undefined;
-		const diagram = "diagram" in this.options ? this.options.diagram : mermaidDiagram;
+		const diagram = "diagram" in this.options ? this.options.diagram : defaultDiagram;
 		const lines = markdown.trim()
 			? renderCore(markdown, contentWidth, { style, math, streaming, diagram, attachments }, this.options.copyCode ? actions : undefined)
 				.map((line) => (line ? prefix + line : line))

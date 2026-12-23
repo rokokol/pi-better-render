@@ -20,16 +20,18 @@ setMathBackend({
 		Resvg ??= require("@resvg/resvg-js").Resvg;
 		return library;
 	},
-	rasterizeSvg(svg) {
-		Resvg ??= require("@resvg/resvg-js").Resvg;
-		return new Resvg(svg, {
-			font: svg.includes("<text") ? textFontOptions(svg) : { loadSystemFonts: false },
-			shapeRendering: 2,
-			textRendering: 2,
-			logLevel: "error",
-		})
-			.render()
-			.asPng();
-	},
+	rasterizeSvg: rasterizePiSvg,
 	texPackages: () => process.env.PI_BETTER_RENDER_TEX_PACKAGES,
 });
+
+export function rasterizePiSvg(svg: string): Uint8Array {
+	Resvg ??= require("@resvg/resvg-js").Resvg;
+	return new Resvg(svg, {
+		font: svg.includes("<text") ? textFontOptions(svg) : { loadSystemFonts: false },
+		shapeRendering: 2,
+		textRendering: 2,
+		logLevel: "error",
+	})
+		.render()
+		.asPng();
+}

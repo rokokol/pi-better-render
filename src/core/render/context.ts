@@ -28,9 +28,9 @@ export function offsetCodeActions(ctx: RenderContext, x: number, y: number): Ren
 /** Draws fenced code of some languages as something else (pi: mermaid diagrams). */
 export interface DiagramRenderer {
 	/** Lines for the block, or undefined to show it as code. */
-	render(lang: string, source: string, ctx: RenderContext): string[] | undefined;
+	render(lang: string, source: string, ctx: RenderContext, raw: string): string[] | undefined;
 	/** A short status shown next to the language label while the block is code (e.g. "loading renderer…"). */
-	note(lang: string): string;
+	note(lang: string, source: string, ctx: RenderContext): string;
 }
 
 export interface LocalFile {

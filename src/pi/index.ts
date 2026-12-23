@@ -15,7 +15,9 @@ import { installCopyHook, type SelectionHost } from "./copy.ts";
 import { createMathRenderer, mathStats, clearFormulaCache } from "./formula.ts";
 import { deleteImages, forgetImages, imageMode, installFrameHook } from "./kitty.ts";
 import { loadMathJax, mathjaxBundled, mathjaxError, mathjaxReady, texPackagesStatus } from "../core/math/mathjax.ts";
-import { detectTexBackend } from "./tex-backend.ts";
+import { detectTexBackend, tikzToolsAvailable } from "./tex-backend.ts";
+import { clearTikzCache, hasTikzTerminalPalette, setTikzTerminalColors } from "./tikz.ts";
+import type { TikzTerminalColors } from "./tikz-colors.ts";
 import { applyPatch, removePatch } from "./patch.ts";
 import { clearLexCache } from "../core/render/lexer.ts";
 import { depsDir, mermaidEngine } from "./mermaid.ts";
@@ -25,9 +27,19 @@ import { bumpVersion, type MathMode, setRenderRequester, state } from "../core/s
 import { createStyle, plainStyle, type Style, styleKey } from "../core/style.ts";
 
 let ui: ExtensionContext["ui"] | undefined;
-let tui: { mode?: string; requestRender?: () => void; invalidate?: () => void; terminal?: { write(data: string): void } } | undefined;
+let tui: {
+	mode?: string;
+	requestRender?: () => void;
+	invalidate?: () => void;
+	terminal?: { write(data: string): void };
+	queryTerminalColors?: (options: { timeoutMs: number; onLateReply(colors: TikzTerminalColors): void }) => Promise<TikzTerminalColors>;
+	onTerminalColorSchemeChange?: (listener: () => void) => () => void;
+} | undefined;
 let uninstallFrameHook: (() => void) | undefined;
 let uninstallCopyHook: (() => void) | undefined;
+let unsubscribeTerminalColors: (() => void) | undefined;
+let terminalColorRequest = 0;
+let terminalColors: TikzTerminalColors = {};
 
 let styleCache: { colors: unknown; key: string; style: Style } | undefined;
 
@@ -96,6 +108,29 @@ function captureTui(ctx: ExtensionContext): void {
 	// Fullscreen selections copy formulas as their Markdown instead of placeholder characters.
 	uninstallCopyHook?.();
 	uninstallCopyHook = installCopyHook(tui as SelectionHost | undefined);
+	unsubscribeTerminalColors?.();
+	unsubscribeTerminalColors = tui?.onTerminalColorSchemeChange?.(() => {
+		if (state.tikz) void queryTikzTerminalColors();
+	});
+}
+
+async function queryTikzTerminalColors(): Promise<void> {
+	if (!tui?.queryTerminalColors) return;
+	const id = ++terminalColorRequest;
+	const apply = (reply: TikzTerminalColors) => {
+		if (!state.tikz || id !== terminalColorRequest) return;
+		terminalColors = {
+			foreground: reply.foreground ?? terminalColors.foreground,
+			background: reply.background ?? terminalColors.background,
+			palette: reply.palette ?? terminalColors.palette,
+		};
+		setTikzTerminalColors(terminalColors);
+	};
+	try {
+		apply(await tui.queryTerminalColors({ timeoutMs: 100, onLateReply: apply }));
+	} catch {
+		return;
+	}
 }
 
 /**
@@ -107,6 +142,7 @@ function dropCaches(freeTerminalImages: boolean): void {
 	clearBlockCache();
 	clearLexCache();
 	clearFormulaCache();
+	clearTikzCache();
 	if (freeTerminalImages) deleteImages();
 	else forgetImages();
 }
@@ -131,6 +167,7 @@ function statusText(): string {
 		`TeX fallback: ${tex ? tex.name : "none"}   images: ${imageStatus()}`,
 		`text fonts: ${textFontStatus()}`,
 		`mermaid renderer: ${mermaidStatus()}`,
+		`TikZ / PGFPlots: ${!state.tikz ? "off" : tikzToolsAvailable() ? `on (local TeX; ${hasTikzTerminalPalette() ? "terminal ANSI palette" : "TeX default colors"})` : "needs latex and dvisvgm"}`,
 		`formulas: ${mathStats.rendered} rendered (avg ${avg} ms), ${mathStats.texRendered} via TeX, ${mathStats.failed} failed`,
 		`block cache: ${lookups ? Math.round((cacheStats.hits / lookups) * 100) : 0}% hits of ${lookups}`,
 	].join("\n");
@@ -160,6 +197,7 @@ const COMMANDS = [
 	{ value: "math:off", label: "math:off", description: "Never render formulas as images" },
 	{ value: "lines", label: "lines", description: "Toggle code block line numbers" },
 	{ value: "mermaid", label: "mermaid", description: "Toggle drawing mermaid blocks as diagrams" },
+	{ value: "tikz", label: "tikz", description: "Toggle local TeX for TikZ and PGFPlots. Use only with trusted input" },
 	{ value: "clear-cache", label: "clear-cache", description: "Drop cached renders and terminal images" },
 ];
 
@@ -190,6 +228,12 @@ export default function piBetterRender(pi: ExtensionAPI): void {
 		uninstallFrameHook = undefined;
 		uninstallCopyHook?.();
 		uninstallCopyHook = undefined;
+		state.tikz = false;
+		unsubscribeTerminalColors?.();
+		unsubscribeTerminalColors = undefined;
+		terminalColorRequest++;
+		terminalColors = {};
+		setTikzTerminalColors(terminalColors);
 		dropCaches(false);
 		setRenderRequester(undefined);
 		tui = undefined;
@@ -210,7 +254,7 @@ export default function piBetterRender(pi: ExtensionAPI): void {
 	});
 
 	pi.registerCommand("better-render", {
-		description: "Rich Markdown / math rendering: status | on | off | math:streaming|final|off | lines | mermaid | clear-cache",
+		description: "Rich Markdown / math rendering: status | on | off | math:streaming|final|off | lines | mermaid | tikz | clear-cache",
 		getArgumentCompletions: (prefix) => COMMANDS.filter((c) => c.value.startsWith(prefix.trim())),
 		handler: async (args, ctx) => {
 			const arg = args.trim().toLowerCase();
@@ -231,7 +275,12 @@ export default function piBetterRender(pi: ExtensionAPI): void {
 				state.lineNumbers = !state.lineNumbers;
 			} else if (arg === "mermaid") {
 				state.mermaid = !state.mermaid;
+			} else if (arg === "tikz") {
+				state.tikz = !state.tikz;
+				if (state.tikz) await queryTikzTerminalColors();
+				else clearTikzCache();
 			} else if (arg === "clear-cache") {
+				if (state.tikz) await queryTikzTerminalColors();
 				dropCaches(true);
 			} else {
 				ctx.ui.notify(`Unknown argument "${arg}". Try: ${COMMANDS.map((c) => c.value).join(", ")}`, "error");

@@ -111,6 +111,7 @@ and `\Im` as Re and Im; `-physics` gives LaTeX's ℜ and ℑ.
 - **Mermaid (pi):** flowchart, sequence, state, class and ER diagrams as box drawings. The renderer
   (about 11 MB) is downloaded to `~/.pi/agent/better-render/deps` on the first diagram; until then,
   and for other diagram types, the block stays code.
+- **TikZ and PGFPlots (pi):** Use `tikz` for a `tikzpicture`, or `pgfplots` for an `axis` with or without a `tikzpicture`. The blocks become images in terminals with Kitty graphics. Install `latex`, `dvisvgm`, `tikz` and `preview`. For plots, also install `pgfplots`. When Pi can read the terminal palette, standard color names and default plot series use it. Explicit RGB and HTML colors stay the same. Use `text=terminalforeground` for a label that must not inherit the path color. If a render fails, the block stays code
 
 ## Commands and environment variables
 
@@ -123,6 +124,7 @@ pi: `/better-render <argument>`
 | `math:streaming` / `math:final` / `math:off` | Formula images while streaming, after the message ends, or never |
 | `lines` | Toggle line numbers in code blocks |
 | `mermaid` | Toggle Mermaid diagrams (off shows their source) |
+| `tikz` | Enable or disable TikZ and PGFPlots for this session. Off by default. Local TeX is not sandboxed. Enable only for trusted input |
 | `clear-cache` | Drop cached renders and free terminal images (formulas in the scrollback go blank) |
 
 Claude Code: `/better-render` shows whether formulas are images and why, the math engine, the TeX
@@ -141,7 +143,7 @@ Environment variables (pi; Claude Code reads only `PI_BETTER_RENDER_TEX_PACKAGES
 |---|---|
 | `PI_BETTER_RENDER_TEX_PACKAGES=…` | Which MathJax TeX packages to load ([TeX packages](#tex-packages)) |
 | `PI_BETTER_RENDER_IMAGES=placeholder\|direct\|off` | Override terminal detection |
-| `PI_BETTER_RENDER_TEX=off\|latex\|tectonic` | Pick the TeX fallback |
+| `PI_BETTER_RENDER_TEX=off\|latex\|tectonic` | Pick the TeX fallback. `off` also disables TikZ and PGFPlots |
 | `PI_BETTER_RENDER_MERMAID_INSTALL=0` | Never download the Mermaid renderer |
 | `PI_BETTER_RENDER_FONT_DOWNLOAD=0` | Never download a CJK font |
 | `PI_BETTER_RENDER_DEPS_DIR`, `PI_BETTER_RENDER_FONTS_DIR` | Where downloads go |
